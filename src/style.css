@@ -17,3 +17,12 @@ button[aria-current=true]{@apply underline decoration-amber-300 underline-offset
 article{@apply border-t border-slate-700 py-4}
 figure svg{@apply h-12 w-full cursor-pointer bg-slate-950 fill-none stroke-amber-300;vector-effect:non-scaling-stroke}
 figure path{vector-effect:non-scaling-stroke}
+
+.identity-export{@apply mt-4 rounded-lg border border-slate-700 bg-slate-800/60 p-3}
+.identity-export summary{@apply cursor-pointer font-semibold text-amber-200}
+.identity-options{@apply grid gap-2 sm:grid-cols-2}
+.identity-options label{@apply flex items-start gap-2 rounded-md bg-slate-900 p-3}
+.identity-options input{@apply mt-1 accent-amber-400}
+.identity-options span{@apply flex min-w-0 flex-col}
+.identity-options small,.hint{@apply text-xs text-slate-400}
+.error{@apply text-sm text-red-300}
