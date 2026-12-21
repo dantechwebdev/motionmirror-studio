@@ -18,11 +18,11 @@ export async function referenceStills(videoBlob:Blob,count=5):Promise<Blob[]>{
  const url=URL.createObjectURL(videoBlob),video=document.createElement('video')
  video.muted=true;video.preload='auto';video.src=url
  try{
-  await new Promise<void>((resolve,reject)=>{video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(new Error('Could not read the source video for reference stills.'))})
+  if(video.readyState<1)await new Promise<void>((resolve,reject)=>{video.onloadedmetadata=()=>resolve();video.onerror=()=>reject(new Error('Could not read the source video for reference stills.'))})
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
   if(!ctx)throw new Error('Canvas is unavailable for reference stills.')
   canvas.width=video.videoWidth;canvas.height=video.videoHeight
-  await new Promise<void>((resolve,reject)=>{video.onloadeddata=()=>resolve();video.onerror=()=>reject(new Error('Could not decode the source video.'))})
+  if(video.readyState<2)await new Promise<void>((resolve,reject)=>{video.onloadeddata=()=>resolve();video.onerror=()=>reject(new Error('Could not decode the source video.'))})
   const duration=Number.isFinite(video.duration)?video.duration:0
   const times=Array.from({length:count},(_,i)=>duration*(count===1?0:i/(count-1)))
   const stills:Blob[]=[]
