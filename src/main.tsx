@@ -34,7 +34,7 @@ function Studio({onSaved}:{onSaved:()=>void}){
      setMsg(f.face.length||f.pose.length?`Tracking ${v.videoWidth}×${v.videoHeight}`:'Low confidence: face the camera in good light')
     }).catch(()=>{if(!dead)setMsg('Tracking stopped. Reload to try again.')}).finally(()=>{busy=false})}
    raf=requestAnimationFrame(loop)
-   try{const t=await createTracker();if(dead)t.close();else{tr=t;setMsg('Tracking ready')}}catch{if(!dead)setMsg('Motion models did not load. Video still records.')}
+   try{const t=await createTracker();if(dead)t.close();else{tr=t;setMsg('Tracking ready')}}catch(error){if(!dead){const detail=error instanceof Error?error.message:String(error);setMsg('Motion models failed to load: '+detail+'. Video recording still works, but motion data will be empty. Check network access and reload.')}}
   }catch(e){if(!dead)setMsg(`Could not start: ${(e as Error).message}. Allow camera and microphone, then reload.`)}})()
   return()=>{dead=true;cancelAnimationFrame(raf);if(countdownTimer.current){clearInterval(countdownTimer.current);countdownTimer.current=null}if(rec.current&&rec.current.state!=="inactive"){clock.current.ms=elapsed();rec.current.stop()}stream?.getTracks().forEach(t=>t.stop());tr?.close()}
  },[facing,cfg])
