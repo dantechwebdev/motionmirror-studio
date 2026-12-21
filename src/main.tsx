@@ -22,11 +22,15 @@ function Studio({onSaved}:{onSaved:()=>void}){
    if(dead)return stream.getTracks().forEach(t=>t.stop())
    const v=video.current!;v.srcObject=stream;await v.play();setReady(true);setMsg('Loading motion models…')
    let busy=false
-   const loop=(now:number)=>{raf=requestAnimationFrame(loop);setSecs(Math.floor(elapsed()/1000))
+   const loop=(now:number)=>{raf=requestAnimationFrame(loop);const seconds=Math.floor(elapsed()/1000);setSecs(previous=>previous===seconds?previous:seconds)
     if(!tr||busy||now-last<1000/cfg.fps||!v.videoWidth)return;last=now;busy=true
-    tr.detect(v,now,elapsed()).then(f=>{const c=canvas.current;if(dead||!c)return;c.width=v.videoWidth;c.height=v.videoHeight
+    tr.detect(v,now,elapsed()).then(f=>{const c=canvas.current;if(dead||!c)return;if(c.width!==v.videoWidth)c.width=v.videoWidth
+     if(c.height!==v.videoHeight)c.height=v.videoHeight
+     const context=c.getContext('2d')
+     if(!context)return
+     context.clearRect(0,0,c.width,c.height)
      if(rec.current?.state==='recording')frames.current.push(f)
-     if(show.current)drawFrame(c.getContext('2d')!,f)
+     if(show.current)drawFrame(context,f)
      setMsg(f.face.length||f.pose.length?`Tracking ${v.videoWidth}×${v.videoHeight}`:'Low confidence: face the camera in good light')
     }).catch(()=>setMsg('Tracking stopped. Reload to try again.')).finally(()=>{busy=false})}
    raf=requestAnimationFrame(loop)
@@ -35,10 +39,14 @@ function Studio({onSaved}:{onSaved:()=>void}){
   return()=>{dead=true;cancelAnimationFrame(raf);if(rec.current&&rec.current.state!=="inactive"){clock.current.ms=elapsed();rec.current.stop()}stream?.getTracks().forEach(t=>t.stop());tr?.close()}
  },[facing,cfg])
  const begin=()=>{const v=video.current!,type=mime()
+  if(typeof MediaRecorder==='undefined'){setMsg('This browser does not support video recording. Try a recent version of Chrome.');setState('idle');return}
   const r=new MediaRecorder(v.srcObject as MediaStream,type?{mimeType:type}:{}),chunks:Blob[]=[],width=v.videoWidth,height=v.videoHeight
-  r.ondataavailable=e=>chunks.push(e.data)
-  r.onstop=async()=>{const item:Recording={id:crypto.randomUUID(),title:`Take ${new Date().toLocaleString()}`,created:Date.now(),duration:clock.current.ms/1000,width,height,video:new Blob(chunks,{type:r.mimeType}),frames:frames.current}
-   setState('idle');try{await db.put(item);onSaved()}catch{save(item.video,`take.${extension(r.mimeType)}`);setMsg('Storage is full, so the video was downloaded instead')}}
+  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  r.onstop=async()=>{const blob=new Blob(chunks,{type:r.mimeType||type||'video/webm'})
+   const item:Recording={id:crypto.randomUUID(),title:`Take ${new Date().toLocaleString()}`,created:Date.now(),duration:clock.current.ms/1000,width,height,video:blob,frames:frames.current}
+   setState('idle')
+   if(!blob.size){setMsg('No video data was recorded. Check browser permissions and try again.');return}
+   try{await db.put(item);onSaved()}catch{const name=`take-${item.id}`;save(item.video,`${name}.${extension(item.video.type)}`);save(new Blob([JSON.stringify({width,height,frames:item.frames})],{type:'application/json'}),`${name}.json`);save(new Blob([toCsv(item.frames)],{type:'text/csv'}),`${name}.csv`);setMsg('Browser storage is unavailable or full. Video and motion data were downloaded separately.')}}
   frames.current=[];clock.current={ms:0,since:performance.now()};rec.current=r;r.start(1000);setState('rec')}
  const countdown=()=>{setState('count');let n=cfg.countdown;setCount(n);const i=setInterval(()=>{if(!video.current)clearInterval(i);else if(--n)setCount(n);else{clearInterval(i);begin()}},1000)}
  const pause=()=>{const r=rec.current!;if(r.state==='recording'){clock.current.ms=elapsed();r.pause();setState('paused')}else{clock.current.since=performance.now();r.resume();setState('rec')}}
