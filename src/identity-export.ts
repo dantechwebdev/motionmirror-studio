@@ -22,12 +22,14 @@ export async function referenceStills(videoBlob:Blob,count=5):Promise<Blob[]>{
   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
   if(!ctx)throw new Error('Canvas is unavailable for reference stills.')
   canvas.width=video.videoWidth;canvas.height=video.videoHeight
+  await new Promise<void>((resolve,reject)=>{video.onloadeddata=()=>resolve();video.onerror=()=>reject(new Error('Could not decode the source video.'))})
   const duration=Number.isFinite(video.duration)?video.duration:0
   const times=Array.from({length:count},(_,i)=>duration*(count===1?0:i/(count-1)))
   const stills:Blob[]=[]
   for(const time of times){
-   video.currentTime=time
-   await new Promise<void>((resolve,reject)=>{video.onseeked=()=>resolve();video.onerror=()=>reject(new Error('Could not seek the source video.'))})
+   if(Math.abs(video.currentTime-time)>0.01){
+    await new Promise<void>((resolve,reject)=>{video.onseeked=()=>resolve();video.onerror=()=>reject(new Error('Could not seek the source video.'));video.currentTime=time})
+   }
    ctx.drawImage(video,0,0,canvas.width,canvas.height)
    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Could not encode a reference still.')),'image/jpeg',0.92))
    stills.push(blob)
