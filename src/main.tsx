@@ -32,23 +32,42 @@ function Studio({onSaved}:{onSaved:()=>void}){
      if(rec.current?.state==='recording')frames.current.push(f)
      if(show.current)drawFrame(context,f)
      setMsg(f.face.length||f.pose.length?`Tracking ${v.videoWidth}×${v.videoHeight}`:'Low confidence: face the camera in good light')
-    }).catch(()=>setMsg('Tracking stopped. Reload to try again.')).finally(()=>{busy=false})}
+    }).catch(()=>{if(!dead)setMsg('Tracking stopped. Reload to try again.')}).finally(()=>{busy=false})}
    raf=requestAnimationFrame(loop)
    try{const t=await createTracker();if(dead)t.close();else{tr=t;setMsg('Tracking ready')}}catch{if(!dead)setMsg('Motion models did not load. Video still records.')}
   }catch(e){if(!dead)setMsg(`Could not start: ${(e as Error).message}. Allow camera and microphone, then reload.`)}})()
   return()=>{dead=true;cancelAnimationFrame(raf);if(countdownTimer.current){clearInterval(countdownTimer.current);countdownTimer.current=null}if(rec.current&&rec.current.state!=="inactive"){clock.current.ms=elapsed();rec.current.stop()}stream?.getTracks().forEach(t=>t.stop());tr?.close()}
  },[facing,cfg])
- const begin=()=>{const v=video.current!,type=mime()
-  if(typeof MediaRecorder==='undefined'){setMsg('This browser does not support video recording. Try a recent version of Chrome.');setState('idle');return}
-  const r=new MediaRecorder(v.srcObject as MediaStream,type?{mimeType:type}:{}),chunks:Blob[]=[],width=v.videoWidth,height=v.videoHeight
-  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-  r.onerror=()=>setMsg('Recording failed. Check available storage and browser permissions.')
-  r.onstop=async()=>{const blob=new Blob(chunks,{type:r.mimeType||type||'video/webm'})
-   const item:Recording={id:crypto.randomUUID(),title:`Take ${new Date().toLocaleString()}`,created:Date.now(),duration:clock.current.ms/1000,width,height,video:blob,frames:frames.current}
-   setState('idle')
-   if(!blob.size){setMsg('No video data was recorded. Check browser permissions and try again.');return}
-   try{await db.put(item);onSaved()}catch{const name=`take-${item.id}`;save(item.video,`${name}.${extension(item.video.type)}`);save(new Blob([JSON.stringify({width,height,frames:item.frames})],{type:'application/json'}),`${name}.json`);save(new Blob([toCsv(item.frames)],{type:'text/csv'}),`${name}.csv`);setMsg('Browser storage is unavailable or full. Video and motion data were downloaded separately.')}}
-  frames.current=[];clock.current={ms:0,since:performance.now()};rec.current=r;r.start(1000);setState('rec')}
+ const begin=()=>{
+  const v=video.current,stream=v?.srcObject as MediaStream|null,type=mime()
+  if(!v||!stream||!v.videoWidth){setState('idle');setMsg('Camera is not ready. Wait for the preview and try again.');return}
+  if(typeof MediaRecorder==='undefined'){setState('idle');setMsg('This browser does not support video recording. Try a recent version of Chrome.');return}
+  try{
+   const r=new MediaRecorder(stream,type?{mimeType:type}:{}),chunks:Blob[]=[],width=v.videoWidth,height=v.videoHeight
+   r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+   r.onerror=()=>setMsg('Recording failed. Check available storage and browser permissions.')
+   r.onstop=async()=>{
+    const blob=new Blob(chunks,{type:r.mimeType||type||'video/webm'})
+    const item:Recording={id:crypto.randomUUID(),title:'Take '+new Date().toLocaleString(),created:Date.now(),duration:clock.current.ms/1000,width,height,video:blob,frames:frames.current}
+    setState('idle')
+    if(!blob.size){setMsg('No video data was recorded. Check browser permissions and try again.');return}
+    try{await db.put(item);onSaved()}
+    catch{
+     const name='take-'+item.id
+     save(item.video,name+'.'+extension(item.video.type))
+     save(new Blob([JSON.stringify({width,height,frames:item.frames})],{type:'application/json'}),name+'.json')
+     save(new Blob([toCsv(item.frames)],{type:'text/csv'}),name+'.csv')
+     setMsg('Browser storage is unavailable or full. Video and motion data were downloaded separately.')
+    }
+   }
+   frames.current=[]
+   clock.current={ms:0,since:performance.now()}
+   rec.current=r
+   r.start(1000)
+   setState('rec')
+   setMsg('Recording. Speak and move naturally.')
+  }catch(error){setState('idle');setMsg('Could not start recording: '+(error as Error).message)}
+ }
  const countdown=()=>{if(state!=='idle'||!ready)return;setState('count');let n=cfg.countdown;setCount(n);countdownTimer.current=setInterval(()=>{if(!video.current){if(countdownTimer.current)clearInterval(countdownTimer.current);countdownTimer.current=null;return}if(--n)setCount(n);else{if(countdownTimer.current)clearInterval(countdownTimer.current);countdownTimer.current=null;begin()}},1000)}
  const pause=()=>{const r=rec.current!;if(r.state==='recording'){clock.current.ms=elapsed();r.pause();setState('paused')}else{clock.current.since=performance.now();r.resume();setState('rec')}}
  const stop=()=>{clock.current.ms=elapsed();rec.current!.stop()}
