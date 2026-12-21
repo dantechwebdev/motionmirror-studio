@@ -9,7 +9,7 @@ import * as db from './db'
 import './style.css'
 function Studio({onSaved}:{onSaved:()=>void}){
  const video=useRef<HTMLVideoElement>(null),canvas=useRef<HTMLCanvasElement>(null),rec=useRef<MediaRecorder>()
- const clock=useRef({ms:0,since:0}),frames=useRef<Frame[]>([])
+ const clock=useRef({ms:0,since:0}),frames=useRef<Frame[]>([]),countdownTimer=useRef<ReturnType<typeof setInterval>|null>(null)
  const [facing,setFacing]=useState('user'),[mirror,setMirror]=useState(true),[overlay,setOverlay]=useState(true)
  const [state,setState]=useState<'idle'|'count'|'rec'|'paused'>('idle'),[msg,setMsg]=useState('Starting camera…'),[ready,setReady]=useState(false),[secs,setSecs]=useState(0)
  const show=useRef(overlay);show.current=overlay
@@ -22,25 +22,53 @@ function Studio({onSaved}:{onSaved:()=>void}){
    if(dead)return stream.getTracks().forEach(t=>t.stop())
    const v=video.current!;v.srcObject=stream;await v.play();setReady(true);setMsg('Loading motion models…')
    let busy=false
-   const loop=(now:number)=>{raf=requestAnimationFrame(loop);setSecs(Math.floor(elapsed()/1000))
+   const loop=(now:number)=>{raf=requestAnimationFrame(loop);const seconds=Math.floor(elapsed()/1000);setSecs(previous=>previous===seconds?previous:seconds)
     if(!tr||busy||now-last<1000/cfg.fps||!v.videoWidth)return;last=now;busy=true
-    tr.detect(v,now,elapsed()).then(f=>{const c=canvas.current;if(dead||!c)return;c.width=v.videoWidth;c.height=v.videoHeight
+    tr.detect(v,now,elapsed()).then(f=>{const c=canvas.current;if(dead||!c)return;if(c.width!==v.videoWidth)c.width=v.videoWidth
+     if(c.height!==v.videoHeight)c.height=v.videoHeight
+     const context=c.getContext('2d')
+     if(!context)return
+     context.clearRect(0,0,c.width,c.height)
      if(rec.current?.state==='recording')frames.current.push(f)
-     if(show.current)drawFrame(c.getContext('2d')!,f)
+     if(show.current)drawFrame(context,f)
      setMsg(f.face.length||f.pose.length?`Tracking ${v.videoWidth}×${v.videoHeight}`:'Low confidence: face the camera in good light')
-    }).catch(()=>setMsg('Tracking stopped. Reload to try again.')).finally(()=>{busy=false})}
+    }).catch(()=>{if(!dead)setMsg('Tracking stopped. Reload to try again.')}).finally(()=>{busy=false})}
    raf=requestAnimationFrame(loop)
    try{const t=await createTracker();if(dead)t.close();else{tr=t;setMsg('Tracking ready')}}catch{if(!dead)setMsg('Motion models did not load. Video still records.')}
   }catch(e){if(!dead)setMsg(`Could not start: ${(e as Error).message}. Allow camera and microphone, then reload.`)}})()
-  return()=>{dead=true;cancelAnimationFrame(raf);if(rec.current&&rec.current.state!=="inactive"){clock.current.ms=elapsed();rec.current.stop()}stream?.getTracks().forEach(t=>t.stop());tr?.close()}
+  return()=>{dead=true;cancelAnimationFrame(raf);if(countdownTimer.current){clearInterval(countdownTimer.current);countdownTimer.current=null}if(rec.current&&rec.current.state!=="inactive"){clock.current.ms=elapsed();rec.current.stop()}stream?.getTracks().forEach(t=>t.stop());tr?.close()}
  },[facing,cfg])
- const begin=()=>{const v=video.current!,type=mime()
-  const r=new MediaRecorder(v.srcObject as MediaStream,type?{mimeType:type}:{}),chunks:Blob[]=[],width=v.videoWidth,height=v.videoHeight
-  r.ondataavailable=e=>chunks.push(e.data)
-  r.onstop=async()=>{const item:Recording={id:crypto.randomUUID(),title:`Take ${new Date().toLocaleString()}`,created:Date.now(),duration:clock.current.ms/1000,width,height,video:new Blob(chunks,{type:r.mimeType}),frames:frames.current}
-   setState('idle');try{await db.put(item);onSaved()}catch{save(item.video,`take.${extension(r.mimeType)}`);setMsg('Storage is full, so the video was downloaded instead')}}
-  frames.current=[];clock.current={ms:0,since:performance.now()};rec.current=r;r.start(1000);setState('rec')}
- const countdown=()=>{setState('count');let n=cfg.countdown;setCount(n);const i=setInterval(()=>{if(!video.current)clearInterval(i);else if(--n)setCount(n);else{clearInterval(i);begin()}},1000)}
+ const begin=()=>{
+  const v=video.current,stream=v?.srcObject as MediaStream|null,type=mime()
+  if(!v||!stream||!v.videoWidth){setState('idle');setMsg('Camera is not ready. Wait for the preview and try again.');return}
+  if(typeof MediaRecorder==='undefined'){setState('idle');setMsg('This browser does not support video recording. Try a recent version of Chrome.');return}
+  try{
+   const r=new MediaRecorder(stream,type?{mimeType:type}:{}),chunks:Blob[]=[],width=v.videoWidth,height=v.videoHeight
+   r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+   r.onerror=()=>setMsg('Recording failed. Check available storage and browser permissions.')
+   r.onstop=async()=>{
+    const blob=new Blob(chunks,{type:r.mimeType||type||'video/webm'})
+    const item:Recording={id:crypto.randomUUID(),title:'Take '+new Date().toLocaleString(),created:Date.now(),duration:clock.current.ms/1000,width,height,video:blob,frames:frames.current}
+    setState('idle')
+    if(!blob.size){setMsg('No video data was recorded. Check browser permissions and try again.');return}
+    try{await db.put(item);onSaved()}
+    catch{
+     const name='take-'+item.id
+     save(item.video,name+'.'+extension(item.video.type))
+     save(new Blob([JSON.stringify({width,height,frames:item.frames})],{type:'application/json'}),name+'.json')
+     save(new Blob([toCsv(item.frames)],{type:'text/csv'}),name+'.csv')
+     setMsg('Browser storage is unavailable or full. Video and motion data were downloaded separately.')
+    }
+   }
+   frames.current=[]
+   clock.current={ms:0,since:performance.now()}
+   rec.current=r
+   r.start(1000)
+   setState('rec')
+   setMsg('Recording. Speak and move naturally.')
+  }catch(error){setState('idle');setMsg('Could not start recording: '+(error as Error).message)}
+ }
+ const countdown=()=>{if(state!=='idle'||!ready)return;setState('count');let n=cfg.countdown;setCount(n);countdownTimer.current=setInterval(()=>{if(!video.current){if(countdownTimer.current)clearInterval(countdownTimer.current);countdownTimer.current=null;return}if(--n)setCount(n);else{if(countdownTimer.current)clearInterval(countdownTimer.current);countdownTimer.current=null;begin()}},1000)}
  const pause=()=>{const r=rec.current!;if(r.state==='recording'){clock.current.ms=elapsed();r.pause();setState('paused')}else{clock.current.since=performance.now();r.resume();setState('rec')}}
  const stop=()=>{clock.current.ms=elapsed();rec.current!.stop()}
  return <section>
@@ -48,6 +76,7 @@ function Studio({onSaved}:{onSaved:()=>void}){
   <p role="status">{state==='count'?`Recording in ${count}`:msg}{state!=='idle'&&state!=='count'&&` · ${secs}s ${state==='paused'?'paused':'recording'}`}</p>
   <div className="row">
    {state==='idle'&&<button className="primary" disabled={!ready} onClick={countdown}>Record</button>}
+   {state==='count'&&<button onClick={()=>{if(countdownTimer.current)clearInterval(countdownTimer.current);countdownTimer.current=null;setState('idle')}}>Cancel countdown</button>}
    {(state==='rec'||state==='paused')&&<><button onClick={pause}>{state==='rec'?'Pause':'Resume'}</button><button className="primary" onClick={stop}>Stop and save</button></>}
    <button disabled={state!=='idle'} onClick={()=>{setMirror(facing!=="user");setFacing(facing==="user"?"environment":"user")}}>Switch camera</button>
    <button onClick={()=>setMirror(!mirror)}>Mirror {mirror?'on':'off'}</button>

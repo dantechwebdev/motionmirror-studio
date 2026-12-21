@@ -13,7 +13,7 @@ export function tracks(f:Frame[],aspect=1){const v=(fn:(x:Frame,p?:Frame)=>numbe
  return{
   'Head yaw (°)':v(x=>x.head?.yaw??null),'Head pitch (°)':v(x=>x.head?.pitch??null),'Head roll (°)':v(x=>x.head?.roll??null),
   'Arm movement':v((x,p)=>p?move(x.pose[0],p.pose[0],[13,14,15,16],x.t-p.t):null),
-  'Hand gestures':v((x,p)=>{const s=p?x.hands.map(h=>move(h,[...p.hands].sort((a,b)=>dist(h[0],a[0])-dist(h[0],b[0]))[0],[0,4,8,12,16,20],x.t-p.t)).filter((n):n is number=>n!==null):[];return s.length?Math.max(...s):null}),
+  'Hand gestures':v((x,p)=>{if(!p||!x.hands.length||!p.hands.length)return null;const used=new Set<number>(),speeds:number[]=[];for(const hand of x.hands){let best=-1,bestDistance=Infinity;p.hands.forEach((previous,j)=>{if(used.has(j))return;const d=dist(hand[0],previous[0]);if(d<bestDistance){bestDistance=d;best=j}});if(best>=0){used.add(best);const speed=move(hand,p.hands[best],[0,4,8,12,16,20],x.t-p.t);if(speed!==null)speeds.push(speed)}}return speeds.length?Math.max(...speeds):null}),
   'Shoulder tilt (°)':v(x=>{const p=x.pose[0];return p?.[12]?Math.atan2(p[11].y-p[12].y,(p[11].x-p[12].x)*aspect)*180/Math.PI:null}),
   'Mouth opening':v(x=>{const a=x.face[0];return a?dist(a[13],a[14])/(dist(a[10],a[152])||1):null})}}
 export function keyframes(f:Frame[]){const t=tracks(f),out:number[]=[]

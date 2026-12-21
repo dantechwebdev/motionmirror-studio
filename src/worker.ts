@@ -6,9 +6,19 @@ const M='https://storage.googleapis.com/mediapipe-models/'
 async function load(delegate:'GPU'|'CPU'){
  const fs=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm',true)
  const o=(p:string)=>({baseOptions:{modelAssetPath:M+p,delegate},runningMode:'VIDEO' as const})
- return [await FaceLandmarker.createFromOptions(fs,{...o('face_landmarker/face_landmarker/float16/1/face_landmarker.task'),outputFacialTransformationMatrixes:true}),
-  await PoseLandmarker.createFromOptions(fs,o('pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task')),
-  await HandLandmarker.createFromOptions(fs,{...o('hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'),numHands:2})] as const
+ const created:Array<{close:()=>void}>=[]
+ try{
+  const face=await FaceLandmarker.createFromOptions(fs,{...o('face_landmarker/face_landmarker/float16/1/face_landmarker.task'),outputFacialTransformationMatrixes:true})
+  created.push(face)
+  const pose=await PoseLandmarker.createFromOptions(fs,o('pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'))
+  created.push(pose)
+  const hands=await HandLandmarker.createFromOptions(fs,{...o('hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'),numHands:2})
+  created.push(hands)
+  return [face,pose,hands] as const
+ }catch(error){
+  created.forEach(task=>task.close())
+  throw error
+ }
 }
 const ready=load('GPU').catch(()=>load('CPU'))
 ready.then(()=>postMessage({ready:true}),e=>postMessage({error:String(e)}))
