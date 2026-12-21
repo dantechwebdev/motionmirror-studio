@@ -155,9 +155,9 @@ function Take({r,reload}:{r:Recording;reload:()=>void}){
    {preparingEstimate&&<p className="hint">Preparing assets and calculating their sizes…</p>}
    {baseAssets&&<p><strong>Estimated selected files:</strong> {sizeLabel(selectedBytes)}<br/><strong>Estimated ZIP size:</strong> {sizeLabel(estimatedZipSize)} <span className="hint">(stored ZIP, including file headers)</span>{actualZipSize!==null&&<><br/><strong>Actual ZIP size:</strong> {sizeLabel(actualZipSize)}</>}</p>}
    <div className="row">
-    <button disabled={!selectedCount||exporting} onClick={downloadSelected}>{exporting?'Preparing…':'Download selected files individually'}</button>
-    <button className="primary" disabled={!selectedCount||exporting} onClick={downloadBundle}>{exporting?'Preparing…':'Download selected as ZIP'}</button>
-    <button disabled={exporting} onClick={()=>setSelected({'video':true,'motion-json':true,'motion-csv':true,'reference-stills':true,'manifest':true,'readme':true})}>Select all</button>
+    <button disabled={!selectedCount||exporting||preparingEstimate} onClick={downloadSelected}>{exporting?'Preparing…':'Download selected files individually'}</button>
+    <button className="primary" disabled={!selectedCount||exporting||preparingEstimate} onClick={downloadBundle}>{exporting?'Preparing…':'Download selected as ZIP'}</button>
+    <button disabled={exporting||preparingEstimate} onClick={()=>{setActualZipSize(null);setSelected({'video':true,'motion-json':true,'motion-csv':true,'reference-stills':true,'manifest':true,'readme':true})}}>Select all</button>
    </div>
    {exportError&&<p role="alert" className="error">{exportError}</p>}
    <p className="hint">Reference images are five stills sampled from this recording, not a 3D scan. Audio remains embedded in the original video; separate WAV extraction, transcription, voice models and 3D avatars are not generated yet. ZIP exports are limited to 4 GB.</p>
