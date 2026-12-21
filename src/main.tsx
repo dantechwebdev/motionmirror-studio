@@ -6,6 +6,7 @@ import {loadSettings} from './settings'
 import {save,mime} from './export'
 import {coverage,toCsv,extension,Frame,Recording} from './motion'
 import * as db from './db'
+import {performancePack} from './performance-pack'
 import './style.css'
 function Studio({onSaved}:{onSaved:()=>void}){
  const video=useRef<HTMLVideoElement>(null),canvas=useRef<HTMLCanvasElement>(null),rec=useRef<MediaRecorder>()
@@ -94,6 +95,7 @@ function Take({r,reload}:{r:Recording;reload:()=>void}){
    <button onClick={()=>save(r.video,`${name}.${ext}`)}>Download {ext.toUpperCase()}</button>
    <button onClick={()=>save(new Blob([JSON.stringify({width:r.width,height:r.height,frames:r.frames})],{type:'application/json'}),`${name}.json`)}>Motion JSON</button>
    <button onClick={()=>save(new Blob([toCsv(r.frames)],{type:'text/csv'}),`${name}.csv`)}>Motion CSV</button>
+   <button className="primary" onClick={async()=>{try{const pack=await performancePack(r);save(pack,`${name}-performance-pack.zip`)}catch(error){alert('Could not create performance pack: '+(error instanceof Error?error.message:String(error)))}}}>AI Performance Pack (.zip)</button>
    <button onClick={async()=>{const title=prompt('New title',r.title)?.trim();if(title){await db.put({...r,title});reload()}}}>Rename</button>
    <button onClick={async()=>{if(confirm(`Delete "${r.title}" and its motion data?`)){await db.remove(r.id);reload()}}}>Delete</button>
   </div><Review r={r} seek={t=>{if(player.current)player.current.currentTime=t}}/></article>
