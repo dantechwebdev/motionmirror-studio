@@ -10,10 +10,8 @@ export function drawFrame(x:CanvasRenderingContext2D,f:Frame){
 
 export async function createTracker(){
  const w=new Worker(new URL('./worker.ts',import.meta.url),{type:'module'})
- let pending:((value:any)=>void)|undefined,rejectPending:((reason:Error)=>void)|undefined
  const cleanup=()=>{w.onmessage=null;w.onerror=null;w.onmessageerror=null}
  const next=<T>()=>new Promise<T>((resolve,reject)=>{
-  pending=resolve;rejectPending=reject
   w.onmessage=e=>{
    if(e.data?.error){reject(new Error(e.data.error));return}
    resolve(e.data)
