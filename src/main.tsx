@@ -128,7 +128,7 @@ function Take({r,reload}:{r:Recording;reload:()=>void}){
  const sizeLabel=(bytes:number)=>bytes<1024?`${bytes} B`:bytes<1024*1024?`${(bytes/1024).toFixed(1)} KB`:`${(bytes/1e6).toFixed(2)} MB`
  const selectedAssetSizes=baseAssets?options.map(([key])=>({key,size:baseAssets.filter(asset=>asset.key===key).reduce((sum,asset)=>sum+asset.blob.size,0)})):[]
  const selectedBytes=selectedAssetSizes.filter(item=>selected[item.key]).reduce((sum,item)=>sum+item.size,0)
- const zipOverhead=baseAssets?baseAssets.filter(asset=>selected[asset.key]).reduce((sum,asset)=>sum+76+encoder.encode(asset.name).length,22):0
+ const zipOverhead=baseAssets?baseAssets.filter(asset=>selected[asset.key]).reduce((sum,asset)=>sum+76+new TextEncoder().encode(asset.name).length,22):0
  const estimatedZipSize=selectedBytes+zipOverhead
  const downloadSelected=async()=>{
   try{const assets=await exportAssets();assets.forEach(asset=>save(asset.blob,asset.name.split('/').pop()||asset.name))}
