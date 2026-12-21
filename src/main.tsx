@@ -7,7 +7,8 @@ import {save,mime} from './export'
 import {coverage,toCsv,extension,Frame,Recording} from './motion'
 import * as db from './db'
 import {performancePack} from './performance-pack'
-import {buildIdentityAssets,createIdentityZip,IdentitySelection} from './identity-export'
+import {buildIdentityAssets,createIdentityZip} from './identity-export'
+import type {IdentitySelection} from './identity-export'
 import './style.css'
 function Studio({onSaved}:{onSaved:()=>void}){
  const video=useRef<HTMLVideoElement>(null),canvas=useRef<HTMLCanvasElement>(null),rec=useRef<MediaRecorder>()
