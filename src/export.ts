@@ -1,9 +1,11 @@
 import {drawFrame} from './tracker'
 import type {Recording} from './motion'
-export const save=(b:Blob,name:string)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-export const mime=()=>['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus'].find(t=>MediaRecorder.isTypeSupported(t))
+export const save=(b:Blob,name:string)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+export const mime=()=>typeof MediaRecorder==='undefined'?undefined:['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
 // Re-records the chosen segment in real time, optionally burning in the landmarks.
 export async function render(r:Recording,start:number,end:number,overlay:boolean){
+ if(typeof MediaRecorder==='undefined'||typeof AudioContext==='undefined')throw new Error('This browser does not support video export.')
+ if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>r.duration+0.25)throw new Error('Choose a valid clip range within the recording.')
  const ac=new AudioContext(),v=document.createElement('video'),url=URL.createObjectURL(r.video)
  const once=(e:string)=>new Promise((ok,no)=>{v.addEventListener(e,ok,{once:true});v.addEventListener('error',()=>no(new Error('video could not be read')),{once:true})})
  try{
