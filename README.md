@@ -8,3 +8,9 @@ Also: `npm run lint`, `npm run e2e` (set CHROMIUM_PATH or run `npx playwright in
 
 ## AI Performance Pack
 From a saved take, choose **AI Performance Pack (.zip)** to export one portable ZIP containing the original synchronized video/audio, timestamped motion landmarks as JSON and CSV, a manifest with tracking coverage and capture metadata, and a usage README. The source video retains the original microphone audio; the app does not currently extract a separate audio stem or generate a transcript, voice clone, or identity reference images. The ZIP is stored without recompressing the video to avoid extra processing and quality loss.
+
+
+## Portable Human Identity Export
+From any saved recording, expand **Build portable identity package** to choose asset groups for separate downloads or a custom ZIP bundle. Available groups include the original video with synchronized microphone audio, motion JSON, motion CSV, five sampled JPG reference stills, a versioned identity manifest, and a README. The manifest records capture dimensions, duration, tracking coverage, asset paths and current capability limits. ZIP export rejects archives larger than 4 GB; large source media can be downloaded individually.
+
+This is an initial portable capture package, not a universal AI identity model. Reference stills are sampled from one recording; no multi-angle 3D scan, separate WAV audio stem, transcript, trained voice model, 3D avatar or facial animation rig is generated. Provider adapters will be needed because AI systems accept different reference inputs and formats. All recording data remains in the user's browser unless the user exports it.
