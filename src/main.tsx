@@ -1,0 +1,81 @@
+import {createRoot} from 'react-dom/client'
+import {useEffect,useRef,useState} from 'react'
+import {createTracker,drawFrame} from './tracker'
+import {Review,Settings} from './panels'
+import {loadSettings} from './settings'
+import {save,mime} from './export'
+import {coverage,toCsv,extension,Frame,Recording} from './motion'
+import * as db from './db'
+import './style.css'
+function Studio({onSaved}:{onSaved:()=>void}){
+ const video=useRef<HTMLVideoElement>(null),canvas=useRef<HTMLCanvasElement>(null),rec=useRef<MediaRecorder>()
+ const clock=useRef({ms:0,since:0}),frames=useRef<Frame[]>([])
+ const [facing,setFacing]=useState('user'),[mirror,setMirror]=useState(true),[overlay,setOverlay]=useState(true)
+ const [state,setState]=useState<'idle'|'count'|'rec'|'paused'>('idle'),[msg,setMsg]=useState('Starting camera…'),[ready,setReady]=useState(false),[secs,setSecs]=useState(0)
+ const show=useRef(overlay);show.current=overlay
+ const [cfg]=useState(loadSettings),[count,setCount]=useState(0)
+ const elapsed=()=>clock.current.ms+(rec.current?.state==='recording'?performance.now()-clock.current.since:0)
+ useEffect(()=>{let dead=false,raf=0,last=0,stream:MediaStream|undefined,tr:Awaited<ReturnType<typeof createTracker>>|undefined
+  setReady(false)
+  ;(async()=>{try{
+   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280}},audio:cfg.mic?{deviceId:{ideal:cfg.mic}}:true})
+   if(dead)return stream.getTracks().forEach(t=>t.stop())
+   const v=video.current!;v.srcObject=stream;await v.play();setReady(true);setMsg('Loading motion models…')
+   let busy=false
+   const loop=(now:number)=>{raf=requestAnimationFrame(loop);setSecs(Math.floor(elapsed()/1000))
+    if(!tr||busy||now-last<1000/cfg.fps||!v.videoWidth)return;last=now;busy=true
+    tr.detect(v,now,elapsed()).then(f=>{const c=canvas.current;if(dead||!c)return;c.width=v.videoWidth;c.height=v.videoHeight
+     if(rec.current?.state==='recording')frames.current.push(f)
+     if(show.current)drawFrame(c.getContext('2d')!,f)
+     setMsg(f.face.length||f.pose.length?`Tracking ${v.videoWidth}×${v.videoHeight}`:'Low confidence: face the camera in good light')
+    }).catch(()=>setMsg('Tracking stopped. Reload to try again.')).finally(()=>{busy=false})}
+   raf=requestAnimationFrame(loop)
+   try{const t=await createTracker();if(dead)t.close();else{tr=t;setMsg('Tracking ready')}}catch{if(!dead)setMsg('Motion models did not load. Video still records.')}
+  }catch(e){if(!dead)setMsg(`Could not start: ${(e as Error).message}. Allow camera and microphone, then reload.`)}})()
+  return()=>{dead=true;cancelAnimationFrame(raf);if(rec.current&&rec.current.state!=="inactive"){clock.current.ms=elapsed();rec.current.stop()}stream?.getTracks().forEach(t=>t.stop());tr?.close()}
+ },[facing,cfg])
+ const begin=()=>{const v=video.current!,type=mime()
+  const r=new MediaRecorder(v.srcObject as MediaStream,type?{mimeType:type}:{}),chunks:Blob[]=[],width=v.videoWidth,height=v.videoHeight
+  r.ondataavailable=e=>chunks.push(e.data)
+  r.onstop=async()=>{const item:Recording={id:crypto.randomUUID(),title:`Take ${new Date().toLocaleString()}`,created:Date.now(),duration:clock.current.ms/1000,width,height,video:new Blob(chunks,{type:r.mimeType}),frames:frames.current}
+   setState('idle');try{await db.put(item);onSaved()}catch{save(item.video,`take.${extension(r.mimeType)}`);setMsg('Storage is full, so the video was downloaded instead')}}
+  frames.current=[];clock.current={ms:0,since:performance.now()};rec.current=r;r.start(1000);setState('rec')}
+ const countdown=()=>{setState('count');let n=cfg.countdown;setCount(n);const i=setInterval(()=>{if(!video.current)clearInterval(i);else if(--n)setCount(n);else{clearInterval(i);begin()}},1000)}
+ const pause=()=>{const r=rec.current!;if(r.state==='recording'){clock.current.ms=elapsed();r.pause();setState('paused')}else{clock.current.since=performance.now();r.resume();setState('rec')}}
+ const stop=()=>{clock.current.ms=elapsed();rec.current!.stop()}
+ return <section>
+  <div className={mirror?'stage mirror':'stage'}><video ref={video} muted playsInline/><canvas ref={canvas}/></div>
+  <p role="status">{state==='count'?`Recording in ${count}`:msg}{state!=='idle'&&state!=='count'&&` · ${secs}s ${state==='paused'?'paused':'recording'}`}</p>
+  <div className="row">
+   {state==='idle'&&<button className="primary" disabled={!ready} onClick={countdown}>Record</button>}
+   {(state==='rec'||state==='paused')&&<><button onClick={pause}>{state==='rec'?'Pause':'Resume'}</button><button className="primary" onClick={stop}>Stop and save</button></>}
+   <button disabled={state!=='idle'} onClick={()=>{setMirror(facing!=="user");setFacing(facing==="user"?"environment":"user")}}>Switch camera</button>
+   <button onClick={()=>setMirror(!mirror)}>Mirror {mirror?'on':'off'}</button>
+   <button onClick={()=>setOverlay(!overlay)}>Overlay {overlay?'on':'off'}</button>
+  </div></section>
+}
+
+function Take({r,reload}:{r:Recording;reload:()=>void}){
+ const [url,setUrl]=useState(''),player=useRef<HTMLVideoElement>(null)
+ useEffect(()=>{const u=URL.createObjectURL(r.video);setUrl(u);return()=>URL.revokeObjectURL(u)},[r.video])
+ const c=coverage(r.frames),name=r.title.replace(/[^\w-]+/g,'_'),ext=extension(r.video.type)
+ return <article><h2>{r.title}</h2><video ref={player} src={url} controls playsInline/>
+  <p>{r.duration.toFixed(1)}s, {r.width}×{r.height} {r.height>r.width?'portrait':'landscape'}, {(r.video.size/1e6).toFixed(1)} MB. Frames with detection: face {c.face}%, body {c.pose}%, hands {c.hands}%.</p>
+  <div className="row">
+   <button onClick={()=>save(r.video,`${name}.${ext}`)}>Download {ext.toUpperCase()}</button>
+   <button onClick={()=>save(new Blob([JSON.stringify({width:r.width,height:r.height,frames:r.frames})],{type:'application/json'}),`${name}.json`)}>Motion JSON</button>
+   <button onClick={()=>save(new Blob([toCsv(r.frames)],{type:'text/csv'}),`${name}.csv`)}>Motion CSV</button>
+   <button onClick={async()=>{const title=prompt('New title',r.title)?.trim();if(title){await db.put({...r,title});reload()}}}>Rename</button>
+   <button onClick={async()=>{if(confirm(`Delete "${r.title}" and its motion data?`)){await db.remove(r.id);reload()}}}>Delete</button>
+  </div><Review r={r} seek={t=>{if(player.current)player.current.currentTime=t}}/></article>
+}
+
+function App(){
+ const [tab,setTab]=useState<'studio'|'library'|'settings'>('studio'),[list,setList]=useState<Recording[]>([]),[info,setInfo]=useState('')
+ const reload=async()=>{try{setList((await db.all()).sort((a,b)=>b.created-a.created));const e=await navigator.storage?.estimate();if(e?.quota)setInfo(`${((e.usage??0)/1e6).toFixed(0)} MB used of about ${(e.quota/1e9).toFixed(1)} GB${(e.usage??0)/e.quota>.8?'. Storage is nearly full.':''}`)}catch{setInfo('Local storage is unavailable in this browser mode.')}}
+ useEffect(()=>{reload()},[])
+ return <main><header><h1>MotionMirror Studio</h1><nav>{(['studio','library','settings'] as const).map(t=><button key={t} aria-current={tab===t} onClick={()=>setTab(t)}>{t==='studio'?'Studio':t==='settings'?'Settings':`Recordings (${list.length})`}</button>)}</nav></header>
+  {tab==='settings'?<Settings onCleared={reload}/>:tab==='studio'?<Studio onSaved={async()=>{await reload();setTab('library')}}/>:<section><p>{info} Videos and landmarks stay in this browser.</p>{list.length?list.map(r=><Take key={r.id} r={r} reload={reload}/>):<p>No recordings yet. Open Studio to record your first take.</p>}</section>}
+ </main>
+}
+createRoot(document.getElementById('root')!).render(<App/>)

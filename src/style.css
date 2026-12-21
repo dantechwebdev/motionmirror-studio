@@ -1,0 +1,19 @@
+@import "tailwindcss";
+:root{color-scheme:dark}
+body{@apply bg-slate-900 text-stone-200}
+main{@apply mx-auto max-w-3xl p-4}
+h1{@apply my-3 font-serif text-2xl font-semibold}
+h2{@apply my-2 font-semibold}
+p,figure{@apply my-3}
+label,input[type=range]{@apply block w-full}
+.stage{@apply relative bg-black}
+.stage video,.stage canvas,article video{@apply block w-full}
+.stage canvas{@apply absolute inset-0 h-full}
+.mirror{@apply -scale-x-100}
+.row,nav{@apply flex flex-wrap items-center gap-2}
+button,select{@apply rounded-md bg-slate-700 px-3.5 py-2.5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-300}
+button.primary{@apply bg-red-700}
+button[aria-current=true]{@apply underline decoration-amber-300 underline-offset-8}
+article{@apply border-t border-slate-700 py-4}
+figure svg{@apply h-12 w-full cursor-pointer bg-slate-950 fill-none stroke-amber-300;vector-effect:non-scaling-stroke}
+figure path{vector-effect:non-scaling-stroke}
