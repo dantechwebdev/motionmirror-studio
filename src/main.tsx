@@ -7,6 +7,7 @@ import {save,mime} from './export'
 import {coverage,toCsv,extension,Frame,Recording} from './motion'
 import * as db from './db'
 import {performancePack} from './performance-pack'
+import {buildIdentityAssets,createIdentityZip,IdentitySelection} from './identity-export'
 import './style.css'
 function Studio({onSaved}:{onSaved:()=>void}){
  const video=useRef<HTMLVideoElement>(null),canvas=useRef<HTMLCanvasElement>(null),rec=useRef<MediaRecorder>()
@@ -87,8 +88,42 @@ function Studio({onSaved}:{onSaved:()=>void}){
 
 function Take({r,reload}:{r:Recording;reload:()=>void}){
  const [url,setUrl]=useState(''),player=useRef<HTMLVideoElement>(null)
+ const [selected,setSelected]=useState<IdentitySelection>({'video':true,'motion-json':true,'motion-csv':true,'reference-stills':true,'manifest':true,'readme':true})
+ const [exporting,setExporting]=useState(false),[exportError,setExportError]=useState('')
  useEffect(()=>{const u=URL.createObjectURL(r.video);setUrl(u);return()=>URL.revokeObjectURL(u)},[r.video])
  const c=coverage(r.frames),name=r.title.replace(/[^\w-]+/g,'_'),ext=extension(r.video.type)
+ const options:[keyof IdentitySelection,string,string][]=[
+  ['video','Original video + microphone audio','MP4 / WebM'],
+  ['motion-json','Motion landmarks','JSON'],
+  ['motion-csv','Motion data table','CSV'],
+  ['reference-stills','Sampled visual reference images','JPG'],
+  ['manifest','Identity manifest','JSON'],
+  ['readme','Package guide','TXT']
+ ]
+ const selectedCount=options.filter(([key])=>selected[key]).length
+ const exportAssets=async()=>{
+  setExporting(true);setExportError('')
+  try{
+   const all=await buildIdentityAssets(r,selected['reference-stills'])
+   const chosen=all.filter(asset=>selected[asset.key])
+   const manifest=chosen.find(asset=>asset.key==='manifest')
+   if(manifest){
+    const data=JSON.parse(await manifest.blob.text()) as {assets:Array<{path:string}>}
+    data.assets=chosen.filter(asset=>asset.key!=='manifest'&&asset.key!=='readme').map(asset=>({path:asset.name,mediaType:asset.blob.type,bytes:asset.blob.size,description:asset.description}))
+    const index=chosen.indexOf(manifest)
+    chosen[index]={...manifest,blob:new Blob([JSON.stringify(data,null,2)],{type:'application/json'})}
+   }
+   return chosen
+  }catch(error){throw error}finally{setExporting(false)}
+ }
+ const downloadSelected=async()=>{
+  try{const assets=await exportAssets();assets.forEach(asset=>save(asset.blob,asset.name.split('/').pop()||asset.name))}
+  catch(error){setExportError(error instanceof Error?error.message:String(error))}
+ }
+ const downloadBundle=async()=>{
+  try{const assets=await exportAssets();const zip=await createIdentityZip(assets,r.created);save(zip, name+'-identity-package.zip')}
+  catch(error){setExportError(error instanceof Error?error.message:String(error))}
+ }
  return <article><h2>{r.title}</h2><video ref={player} src={url} controls playsInline/>
   <p>{r.duration.toFixed(1)}s, {r.width}×{r.height} {r.height>r.width?'portrait':'landscape'}, {(r.video.size/1e6).toFixed(1)} MB. Frames with detection: face {c.face}%, body {c.pose}%, hands {c.hands}%.</p>
   <div className="row">
@@ -98,9 +133,21 @@ function Take({r,reload}:{r:Recording;reload:()=>void}){
    <button className="primary" onClick={async()=>{try{const pack=await performancePack(r);save(pack,`${name}-performance-pack.zip`)}catch(error){alert('Could not create performance pack: '+(error instanceof Error?error.message:String(error)))}}}>AI Performance Pack (.zip)</button>
    <button onClick={async()=>{const title=prompt('New title',r.title)?.trim();if(title){await db.put({...r,title});reload()}}}>Rename</button>
    <button onClick={async()=>{if(confirm(`Delete "${r.title}" and its motion data?`)){await db.remove(r.id);reload()}}}>Delete</button>
-  </div><Review r={r} seek={t=>{if(player.current)player.current.currentTime=t}}/></article>
+  </div>
+  <details className="identity-export"><summary>Build portable identity package</summary>
+   <p>Choose individual assets to download separately, or bundle the selected assets into one ZIP. The source video retains its synchronized microphone audio.</p>
+   <div className="identity-options">{options.map(([key,title,format])=><label key={key}><input type="checkbox" checked={selected[key]} onChange={e=>setSelected(old=>({...old,[key]:e.target.checked}))}/><span><strong>{title}</strong><small>{format}</small></span></label>)}</div>
+   <p>{selectedCount} of {options.length} asset groups selected.</p>
+   <div className="row">
+    <button disabled={!selectedCount||exporting} onClick={downloadSelected}>{exporting?'Preparing…':'Download selected files individually'}</button>
+    <button className="primary" disabled={!selectedCount||exporting} onClick={downloadBundle}>{exporting?'Preparing…':'Download selected as ZIP'}</button>
+    <button disabled={exporting} onClick={()=>setSelected({'video':true,'motion-json':true,'motion-csv':true,'reference-stills':true,'manifest':true,'readme':true})}>Select all</button>
+   </div>
+   {exportError&&<p role="alert" className="error">{exportError}</p>}
+   <p className="hint">Reference images are five stills sampled from this recording, not a 3D scan. Audio remains embedded in the original video; separate WAV extraction, transcription, voice models and 3D avatars are not generated yet. ZIP exports are limited to 4 GB.</p>
+  </details>
+  <Review r={r} seek={t=>{if(player.current)player.current.currentTime=t}}/></article>
 }
-
 function App(){
  const [tab,setTab]=useState<'studio'|'library'|'settings'>('studio'),[list,setList]=useState<Recording[]>([]),[info,setInfo]=useState('')
  const reload=async()=>{try{setList((await db.all()).sort((a,b)=>b.created-a.created));const e=await navigator.storage?.estimate();if(e?.quota)setInfo(`${((e.usage??0)/1e6).toFixed(0)} MB used of about ${(e.quota/1e9).toFixed(1)} GB${(e.usage??0)/e.quota>.8?'. Storage is nearly full.':''}`)}catch{setInfo('Local storage is unavailable in this browser mode.')}}
