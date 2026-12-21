@@ -66,7 +66,7 @@ IMPORTANT LIMITATIONS
 
 The person represented by this package must authorize its creation and use.
 Respect their consent and any usage restrictions agreed with them.
-`],{type:'text/plain'}))
+`],{type:'text/plain'})})
  return assets
 }
 
