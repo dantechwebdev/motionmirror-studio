@@ -1,6 +1,6 @@
 import {drawFrame} from './tracker'
 import type {Recording} from './motion'
-export const save=(b:Blob,name:string)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+export const save=(b:Blob,name:string)=>{const url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=name;a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 export const mime=()=>typeof MediaRecorder==='undefined'?undefined:['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
 // Re-records the chosen segment in real time, optionally burning in the landmarks.
 export async function render(r:Recording,start:number,end:number,overlay:boolean){
