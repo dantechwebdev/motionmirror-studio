@@ -1,13 +1,21 @@
 import {FilesetResolver,FaceLandmarker,PoseLandmarker,HandLandmarker} from '@mediapipe/tasks-vision'
 import {headAngles} from './motion'
 
-// MediaPipe may dynamically import its WASM factory from inside the worker.
-Object.assign(self,{import:async(url:string)=>{Object.assign(self,{ModuleFactory:(await import(/* @vite-ignore */ url)).default})}})
+// MediaPipe's Emscripten loader dynamically imports its WASM glue in module workers.
+// The module may already be cached, so restore its default factory if the loader
+// cleared self.ModuleFactory after an earlier task initialization.
+if (typeof (self as any).import !== 'function') {
+ Object.assign(self,{import:async(url:string)=>{
+  const mod=await import(/* @vite-ignore */ url)
+  if(mod?.default && !(self as any).ModuleFactory) (self as any).ModuleFactory=mod.default
+  return mod
+ }})
+}
 const MODEL_BASE='https://storage.googleapis.com/mediapipe-models/'
 const WASM_BASE='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm'
 
 async function load(delegate:'GPU'|'CPU'){
- const fs=await FilesetResolver.forVisionTasks(WASM_BASE)
+ const fs=await FilesetResolver.forVisionTasks(WASM_BASE,true)
  const options=(path:string)=>({baseOptions:{modelAssetPath:MODEL_BASE+path,delegate},runningMode:'VIDEO' as const})
  const created:Array<{close:()=>void}>=[]
  try{
